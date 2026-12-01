@@ -66,10 +66,10 @@ static const uint8_t umac_disc_fallback[] = {0x4c, 0x4b};
 static disc_descr_t discs[DISC_NUM_DRIVES] = {0};
 
 static void disc_setup(void) {
-    if (disc_lfs_open(&discs[0], "disk.img", 1) == 0) {
-        ESP_LOGI(TAG, "Using LittleFS disk image (read-only)");
+    if (disc_lfs_open(&discs[0], "disk.img", 0) == 0) {
+        ESP_LOGI(TAG, "Using raw disk partition (read-write)");
     } else {
-        ESP_LOGW(TAG, "No disk image, using fallback");
+        ESP_LOGW(TAG, "No raw disk partition, using fallback");
         discs[0].base = (void *)umac_disc_fallback;
         discs[0].read_only = 1;
         discs[0].size = sizeof(umac_disc_fallback);
@@ -285,6 +285,8 @@ static void umac_task(void *arg) {
             // 1Hz event every 60 frames
             if (frame_count >= 60) {
                 umac_1hz_event();
+                // Commit pending raw disk block writes every 60 frames.
+                disc_lfs_flush();
                 frame_count = 0;
             }
 

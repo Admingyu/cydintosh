@@ -31,9 +31,19 @@
 #define TOUCH_MIN_Y 250
 #define TOUCH_MAX_Y 3850
 
-// Screen dimensions (portrait mode)
-#define SCREEN_WIDTH  240
-#define SCREEN_HEIGHT 320
+// Physical LCD panel dimensions (native portrait)
+#define PANEL_WIDTH  240
+#define PANEL_HEIGHT 320
+
+// Screen dimensions (set per build environment; portrait or landscape)
+#ifndef DISP_WIDTH
+#define DISP_WIDTH 240
+#endif
+#ifndef DISP_HEIGHT
+#define DISP_HEIGHT 320
+#endif
+#define SCREEN_WIDTH  DISP_WIDTH
+#define SCREEN_HEIGHT DISP_HEIGHT
 
 // Boot button (GPIO0) - used as mouse click
 #define BOOT_BUTTON_PIN 0
