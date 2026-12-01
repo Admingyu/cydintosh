@@ -43,6 +43,16 @@ static uint32_t get_tick_ms(void) {
     return xTaskGetTickCount() * portTICK_PERIOD_MS;
 }
 
+#ifndef CYD_TOUCH_SWAP_XY
+#define CYD_TOUCH_SWAP_XY 0
+#endif
+#ifndef CYD_TOUCH_MIRROR_X
+#define CYD_TOUCH_MIRROR_X 1
+#endif
+#ifndef CYD_TOUCH_MIRROR_Y
+#define CYD_TOUCH_MIRROR_Y 1
+#endif
+
 void touch_init(void) {
     ESP_LOGI(TAG, "Initializing XPT2046 touch controller on VSPI");
 
@@ -71,15 +81,15 @@ void touch_init(void) {
     }
 
     esp_lcd_touch_config_t tp_cfg = {
-        .x_max = SCREEN_WIDTH,
-        .y_max = SCREEN_HEIGHT,
+        .x_max = PANEL_WIDTH,
+        .y_max = PANEL_HEIGHT,
         .rst_gpio_num = -1,
         .int_gpio_num = -1,
         .flags =
             {
-                    .swap_xy = 0,
-                    .mirror_x = 1,
-                    .mirror_y = 1,
+                    .swap_xy = CYD_TOUCH_SWAP_XY,
+                    .mirror_x = CYD_TOUCH_MIRROR_X,
+                    .mirror_y = CYD_TOUCH_MIRROR_Y,
                     },
     };
 
@@ -112,6 +122,17 @@ int touch_update(void) {
     if (ret_get == ESP_OK && count > 0) {
         current_event.x = touch_data[0].x;
         current_event.y = touch_data[0].y;
+
+#ifdef CYD_LANDSCAPE
+        // XPT2046 gives native portrait coordinates (0..239, 0..319).
+        // Map them to the landscape framebuffer. This is the 90-degree
+        // counter-clockwise mapping; the panel/scanout is rotated clockwise,
+        // so both touch axes end up matching the screen.
+        int16_t raw_x = current_event.x;
+        int16_t raw_y = current_event.y;
+        current_event.x = raw_y;
+        current_event.y = (PANEL_WIDTH - 1) - raw_x;
+#endif
 
         if (last_event.pressed) {
             current_event.dx = current_event.x - last_event.x;

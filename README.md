@@ -37,6 +37,8 @@ See also the [pico-mac](https://github.com/evansm7/pico-mac) repo for ROM and di
 
 ## Building
 
+> Tested ROM/DSK recipe, hashes, and the raw writable-disk notes are in [PATCHES.md](./PATCHES.md).
+
 ```bash
 # Clone and initialize submodules
 git clone --recursive https://github.com/likeablob/cydintosh
@@ -61,10 +63,13 @@ python3 tools/generate_patched_rom.py path/to/rom.bin -o rom_patched.bin
 esptool --port /dev/ttyUSB0 write_flash 0x210000 rom_patched.bin
 
 # Prepare disk image
-# The cyd_800k.dsk includes pre-built Mac applications (CydCtl, Weather, WiFi).
+# The cyd_800k.dsk includes pre-built Mac applications (CydCtl, Weather, WiFi),
+# but it is a data disk: it has no boot blocks and no System Folder, so the Mac
+# will eject it. Add a System 3.2 System Folder (and bless the volume) first.
 # To create a fresh disk with System 3.2 using Mini vMac emulator:
 #   ./Mini\ vMac system3.dsk cyd_800k.dsk
 #   Then copy System folder from system3.dsk to cyd_800k.dsk in the emulator
+# A bootable image starts with the bytes 4C 4B ('LK').
 
 # Finally, copy the prepared disk to data/disk.img
 cp cyd_800k.dsk data/disk.img
@@ -75,9 +80,29 @@ cp cyd_800k.dsk data/disk.img
 pio run -e cyd2usb -t upload
 
 
-# Upload disk image
-pio run -e cyd2usb -t uploadfs
+# Upload disk image (raw, writable)
+# The disk image is stored raw at the `disk` partition (0x230000), not in
+# LittleFS, so do NOT use `-t uploadfs`.
+esptool --port /dev/ttyUSB0 write_flash 0x230000 data/disk.img
 ```
+
+### Landscape mode
+
+The default `cyd2usb` environment is portrait 240×320. A 320×240 landscape
+variant is available:
+
+```bash
+# Build and flash the landscape app
+pio run -e cyd2usb-landscape -t upload --upload-port /dev/cu.usbserial-2130
+
+# Generate and flash the matching 320x240 ROM
+python3 tools/generate_patched_rom.py path/to/rom.bin \
+  --width 320 --height 240 -o rom_patched_landscape.bin
+esptool --port /dev/cu.usbserial-2130 write_flash 0x210000 rom_patched_landscape.bin
+```
+
+The disk image is unchanged. To return to portrait, flash `rom_patched.bin`
+and upload the `cyd2usb` environment.
 
 To use the Weather app, continue with [Home Assistant Setup](#home-assistant-setup).
 
@@ -190,8 +215,8 @@ Optionally, add the [`homeassistant/brightness_schedule.yaml`](homeassistant/bri
 # Rebuild applications and update disk image
 ./tools/update-disk.sh data/disk.img
 
-# Re-upload disk image
-pio run -e cyd2usb -t uploadfs
+# Re-flash the raw disk image (do NOT use `-t uploadfs`)
+esptool --port /dev/ttyUSB0 write_flash 0x230000 data/disk.img
 ```
 
 ## Gallery

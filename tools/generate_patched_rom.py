@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
 Generate patched ROM for umac
-Patches Mac Plus ROM for 240x320 resolution and more
+Patches Mac Plus ROM for a configurable screen resolution (default 240x320)
 Based on the umac source code
 """
 
 import sys
 import struct
 
-# Configuration - 240x320 portrait mode
+# Configuration - default 240x320 portrait mode
 DISP_WIDTH = 240
 DISP_HEIGHT = 320
 ROM_SIZE = 0x20000  # 128KB
@@ -329,6 +329,7 @@ def patch_rom(rom_data, force=False):
 
 
 def main():
+    global DISP_WIDTH, DISP_HEIGHT
     import argparse
 
     parser = argparse.ArgumentParser(
@@ -352,7 +353,26 @@ def main():
         action="store_true",
         help="Force patching even if ROM version doesn't match",
     )
+    parser.add_argument(
+        "--width",
+        type=int,
+        default=DISP_WIDTH,
+        help=f"Screen width in pixels (default {DISP_WIDTH})",
+    )
+    parser.add_argument(
+        "--height",
+        type=int,
+        default=DISP_HEIGHT,
+        help=f"Screen height in pixels (default {DISP_HEIGHT})",
+    )
     args = parser.parse_args()
+
+    if args.width % 8 != 0 or args.height % 8 != 0:
+        print("Error: width and height must be multiples of 8")
+        sys.exit(1)
+
+    DISP_WIDTH = args.width
+    DISP_HEIGHT = args.height
 
     # Read original ROM
     try:

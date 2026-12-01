@@ -2,6 +2,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "hw.h"
 #include "lcd_cyd.h"
 
 #include "freertos/FreeRTOS.h"
@@ -25,18 +26,22 @@ static uint8_t *fb_copy = NULL;  // Framebuffer copy for safe transfer
 
 #define FB_COPY_SIZE (DISP_WIDTH * DISP_HEIGHT / 8)
 
+// The LCD is always driven in its native portrait orientation. Portrait builds
+// map 1:1; landscape builds rotate the 320x240 Mac framebuffer in software.
+#define RGB_BUF_PIXELS (PANEL_HEIGHT * RGB_BUF_LINES)
+
 static TaskHandle_t display_task_handle = NULL;
 static const uint8_t *current_framebuffer = NULL;
 static volatile bool frame_pending = false;
 
 void display_init(void) {
-    // Allocate RGB buffer for batch vertical line transfer
-    rgb_buf = heap_caps_malloc(DISP_HEIGHT * RGB_BUF_LINES * 2, MALLOC_CAP_8BIT);
+    // Allocate RGB buffer for batched line transfer
+    rgb_buf = heap_caps_malloc(RGB_BUF_PIXELS * sizeof(uint16_t), MALLOC_CAP_8BIT);
     if (rgb_buf == NULL) {
         ESP_LOGE(TAG, "Failed to allocate RGB buffer");
         return;
     }
-    ESP_LOGI(TAG, "Allocated RGB buffer: %d bytes for %d lines", DISP_HEIGHT * RGB_BUF_LINES * 2,
+    ESP_LOGI(TAG, "Allocated RGB buffer: %d bytes for %d lines", RGB_BUF_PIXELS * 2,
              RGB_BUF_LINES);
 
     fb_copy = heap_caps_malloc(FB_COPY_SIZE, MALLOC_CAP_8BIT);
@@ -69,9 +74,30 @@ static void display_task(void *arg) {
             // Now transfer from fb_copy (umac can continue writing to original
             // fb)
             const int mac_bytes_per_row = DISP_WIDTH / 8;
-            const int lcd_width = DISP_WIDTH;
-            const int lcd_height = DISP_HEIGHT;
+            const int lcd_width = PANEL_WIDTH;
+            const int lcd_height = PANEL_HEIGHT;
 
+#ifdef CYD_LANDSCAPE
+            // Rotate the 320x240 landscape framebuffer 90 degrees clockwise
+            // into the panel's native 240x320 portrait scanout.
+            for (int px = 0; px < lcd_width; px += RGB_BUF_LINES) {
+                int lines = (px + RGB_BUF_LINES > lcd_width) ? (lcd_width - px) : RGB_BUF_LINES;
+
+                for (int line = 0; line < lines; line++) {
+                    int panel_x = px + line;
+                    for (int panel_y = 0; panel_y < lcd_height; panel_y++) {
+                        int sx = (PANEL_HEIGHT - 1) - panel_y;
+                        int sy = panel_x;
+                        uint8_t pixel =
+                            (fb_copy[sy * mac_bytes_per_row + sx / 8] >> (7 - (sx % 8))) & 1;
+                        rgb_buf[panel_y * lines + line] = pixel ? 0xFFFF : 0x0000;
+                    }
+                }
+
+                lcd_draw_bitmap(px, 0, lines, lcd_height, (const uint8_t *)rgb_buf);
+                lcd_wait_trans_complete();
+            }
+#else
             // Batch vertical line transfer with synchronous completion
             for (int x = 0; x < lcd_width; x += RGB_BUF_LINES) {
                 int lines = (x + RGB_BUF_LINES > lcd_width) ? (lcd_width - x) : RGB_BUF_LINES;
@@ -93,6 +119,7 @@ static void display_task(void *arg) {
                 lcd_draw_bitmap(x, 0, lines, lcd_height, (const uint8_t *)rgb_buf);
                 lcd_wait_trans_complete();
             }
+#endif
         }
     }
 }
